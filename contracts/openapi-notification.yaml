@@ -1,0 +1,160 @@
+openapi: 3.0.3
+info:
+  title: LibTrack Notification Service API
+  version: 1.0.0
+  description: >
+    Notification service (C4 - Dawit T.) for LibTrack.
+    Consumes `LoanCreated`, `LoanReturned`, and `LoanOverdue` events from RabbitMQ
+    and exposes user-scoped notification inbox endpoints.
+servers:
+  - url: http://localhost:3004
+    description: Local development server
+  - url: http://notification-service:3004
+    description: Docker Compose internal network
+
+tags:
+  - name: Notifications
+    description: User notification inbox endpoints
+  - name: Health
+    description: Service health check
+
+paths:
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: Get notifications for the authenticated user
+      description: Returns notifications strictly belonging to the authenticated user identified by the Bearer JWT.
+      operationId: listUserNotifications
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User notifications returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      description: Marks the specified notification as read if it belongs to the authenticated user.
+      operationId: markNotificationRead
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Notification marked as read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Notification does not belong to the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Notification not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check endpoint
+      operationId: getNotificationHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    NotificationType:
+      type: string
+      enum: [LOAN_CREATED, LOAN_RETURNED, LOAN_OVERDUE]
+
+    Notification:
+      type: object
+      required: [id, userId, loanId, type, title, message, isRead, createdAt]
+      properties:
+        id:
+          type: string
+          example: ntf_01j9ghi012
+        userId:
+          type: string
+          example: usr_01j9abc123
+        loanId:
+          type: string
+          example: ln_01j9def789
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+          example: Book Borrowed
+        message:
+          type: string
+          example: "You borrowed 'Clean Code'. Due date: 2027-01-07."
+        isRead:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: notification-service
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        message:
+          type: string

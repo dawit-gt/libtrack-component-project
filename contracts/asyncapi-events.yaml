@@ -1,0 +1,62 @@
+asyncapi: 2.6.0
+info:
+  title: LibTrack Loan Events API
+  version: 1.0.0
+  description: Event-driven messages published by C3 Borrowing and consumed by C4 Notification via RabbitMQ.
+servers:
+  rabbitmq:
+    url: rabbitmq:5672
+    protocol: amqp
+channels:
+  libtrack.events:
+    publish:
+      summary: Published by C3 Borrowing Service on topic exchange `libtrack.events`
+      message:
+        oneOf:
+          - $ref: '#/components/messages/LoanCreated'
+          - $ref: '#/components/messages/LoanReturned'
+          - $ref: '#/components/messages/LoanOverdue'
+components:
+  messages:
+    LoanCreated:
+      name: LoanCreated
+      payload:
+        type: object
+        required: [eventType, loanId, userId, userEmail, bookId, bookTitle, dueDate, timestamp]
+        properties:
+          eventType: { type: string, const: "LoanCreated" }
+          loanId: { type: string }
+          userId: { type: string }
+          userEmail: { type: string }
+          bookId: { type: string }
+          bookTitle: { type: string }
+          dueDate: { type: string, format: date-time }
+          timestamp: { type: string, format: date-time }
+    LoanReturned:
+      name: LoanReturned
+      payload:
+        type: object
+        required: [eventType, loanId, userId, userEmail, bookId, bookTitle, returnedAt, timestamp]
+        properties:
+          eventType: { type: string, const: "LoanReturned" }
+          loanId: { type: string }
+          userId: { type: string }
+          userEmail: { type: string }
+          bookId: { type: string }
+          bookTitle: { type: string }
+          returnedAt: { type: string, format: date-time }
+          timestamp: { type: string, format: date-time }
+    LoanOverdue:
+      name: LoanOverdue
+      payload:
+        type: object
+        required: [eventType, loanId, userId, userEmail, bookId, bookTitle, dueDate, timestamp]
+        properties:
+          eventType: { type: string, const: "LoanOverdue" }
+          loanId: { type: string }
+          userId: { type: string }
+          userEmail: { type: string }
+          bookId: { type: string }
+          bookTitle: { type: string }
+          dueDate: { type: string, format: date-time }
+          timestamp: { type: string, format: date-time }

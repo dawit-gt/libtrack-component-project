@@ -1,0 +1,209 @@
+openapi: 3.0.3
+info:
+  title: LibTrack Auth Service API
+  version: 1.0.0
+  description: >
+    Authentication and identity verification service (C1 - Eyob) for LibTrack.
+    Issues JWT access tokens and verifies bearer tokens for downstream services.
+servers:
+  - url: http://localhost:3001
+    description: Local development server
+  - url: http://auth-service:3001
+    description: Docker Compose internal network
+
+tags:
+  - name: Auth
+    description: Authentication and token verification endpoints
+  - name: Health
+    description: Service health check
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate a user and issue a JWT access token
+      description: Accepts either an email or username alongside a password and returns a JWT plus the authenticated user profile.
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              emailLogin:
+                summary: Login with email
+                value:
+                  email: alice@libtrack.local
+                  password: Password123!
+              usernameLogin:
+                summary: Login with username
+                value:
+                  username: librarian1
+                  password: Password123!
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Missing or invalid credentials payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Invalid email/username or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/verify:
+    get:
+      tags: [Auth]
+      summary: Verify a Bearer JWT access token
+      description: "Reads the `Authorization: Bearer <token>` header and returns token validity and user identity details."
+      operationId: verifyToken
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Token is valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyResponse'
+        '401':
+          description: Missing, malformed, expired, or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check endpoint
+      operationId: getAuthHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Role:
+      type: string
+      enum: [MEMBER, LIBRARIAN]
+
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id:
+          type: string
+          example: usr_01j9abc123
+        name:
+          type: string
+          example: Alice Reader
+        email:
+          type: string
+          format: email
+          example: alice@libtrack.local
+        username:
+          type: string
+          example: alice
+        role:
+          $ref: '#/components/schemas/Role'
+
+    LoginRequest:
+      type: object
+      required: [password]
+      properties:
+        email:
+          type: string
+          format: email
+          description: User email address (required if username is omitted)
+        username:
+          type: string
+          description: User username (required if email is omitted)
+        password:
+          type: string
+          format: password
+          minLength: 1
+      anyOf:
+        - required: [email, password]
+        - required: [username, password]
+
+    LoginResponse:
+      type: object
+      required: [accessToken, user]
+      properties:
+        accessToken:
+          type: string
+          description: Signed JWT access token
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        user:
+          $ref: '#/components/schemas/User'
+
+    VerifyResponse:
+      type: object
+      required: [valid, user]
+      properties:
+        valid:
+          type: boolean
+          enum: [true]
+          example: true
+        user:
+          type: object
+          required: [id, name, email, role]
+          properties:
+            id:
+              type: string
+              example: usr_01j9abc123
+            name:
+              type: string
+              example: Alice Reader
+            email:
+              type: string
+              format: email
+              example: alice@libtrack.local
+            role:
+              $ref: '#/components/schemas/Role'
+
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: auth-service
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: Unauthorized
+        message:
+          type: string
+          example: Invalid or expired token

@@ -1,0 +1,292 @@
+openapi: 3.0.3
+info:
+  title: LibTrack Borrowing Service API
+  version: 1.0.0
+  description: >
+    Loan lifecycle management service (C3 - Eba) for LibTrack.
+    Coordinates copy availability with Catalogue (C2), verifies identity with Auth (C1),
+    and publishes LoanCreated, LoanReturned, and LoanOverdue events to RabbitMQ exchange `libtrack.events`.
+servers:
+  - url: http://localhost:3003
+    description: Local development server
+  - url: http://borrowing-service:3003
+    description: Docker Compose internal network
+
+tags:
+  - name: Loans
+    description: Borrowing, returning, querying, and overdue scanning
+  - name: Health
+    description: Service health check
+
+paths:
+  /loans:
+    post:
+      tags: [Loans]
+      summary: Borrow a book (Member)
+      description: Creates a loan for the authenticated member, decrements available copies in C2, and emits `LoanCreated`.
+      operationId: createLoan
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLoanRequest'
+      responses:
+        '201':
+          description: Loan created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — MEMBER role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Book not found in Catalogue service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: No available copies left to borrow
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      tags: [Loans]
+      summary: List loans with optional filters
+      operationId: listLoans
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/LoanStatus'
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: fromDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: toDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: userId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Filtered list of loans
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Loan'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /loans/{id}/return:
+    patch:
+      tags: [Loans]
+      summary: Mark a loan as returned (Librarian only)
+      description: Marks the loan RETURNED, increments available copies in C2, and emits `LoanReturned`.
+      operationId: returnLoan
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Loan marked as returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — LIBRARIAN role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Loan not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Loan has already been returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /loans/check-overdue:
+    post:
+      tags: [Loans]
+      summary: Trigger an overdue loan scan
+      description: Scans active loans past their `dueDate`, marks them `OVERDUE`, and emits `LoanOverdue` events.
+      operationId: checkOverdueLoans
+      responses:
+        '200':
+          description: Overdue scan completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverdueScanResult'
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check endpoint
+      operationId: getBorrowingHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoanStatus:
+      type: string
+      enum: [BORROWED, RETURNED, OVERDUE]
+
+    CreateLoanRequest:
+      type: object
+      required: [bookId]
+      properties:
+        bookId:
+          type: string
+          example: bk_01j9xyz456
+
+    Loan:
+      type: object
+      required: [id, userId, userName, userEmail, bookId, bookTitle, bookCategory, status, borrowedAt, dueDate]
+      properties:
+        id:
+          type: string
+          example: ln_01j9def789
+        userId:
+          type: string
+          example: usr_01j9abc123
+        userName:
+          type: string
+          example: Sara Tadesse
+        userEmail:
+          type: string
+          format: email
+          example: alice@libtrack.local
+        bookId:
+          type: string
+          example: bk_01j9xyz456
+        bookTitle:
+          type: string
+          example: Clean Code
+        bookCategory:
+          type: string
+          example: Software Engineering
+        status:
+          $ref: '#/components/schemas/LoanStatus'
+        borrowedAt:
+          type: string
+          format: date-time
+        dueDate:
+          type: string
+          format: date-time
+        returnedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    OverdueScanResult:
+      type: object
+      required: [checkedAt, newlyOverdueCount, overdueLoanIds]
+      properties:
+        checkedAt:
+          type: string
+          format: date-time
+        newlyOverdueCount:
+          type: integer
+          example: 2
+        overdueLoanIds:
+          type: array
+          items:
+            type: string
+
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: borrowing-service
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        message:
+          type: string

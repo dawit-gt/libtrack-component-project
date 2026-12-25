@@ -1,0 +1,275 @@
+openapi: 3.0.3
+info:
+  title: LibTrack Catalogue Service API
+  version: 1.0.0
+  description: >
+    Book catalogue and copy inventory service (C2 - Ebawak) for LibTrack.
+    Handles browsing, searching, librarian book creation (with ISBN lookup support),
+    and internal copy-count adjustments.
+servers:
+  - url: http://localhost:3002
+    description: Local development server
+  - url: http://catalogue-service:3002
+    description: Docker Compose internal network
+
+tags:
+  - name: Books
+    description: Book catalogue management and search
+  - name: Health
+    description: Service health check
+
+paths:
+  /books:
+    get:
+      tags: [Books]
+      summary: List and search books in the catalogue
+      operationId: listBooks
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Case-insensitive search matching book title or author
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          description: Filter books by category
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Matching books returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Book'
+
+    post:
+      tags: [Books]
+      summary: Add a new book to the catalogue (Librarian only)
+      description: >
+        Requires a valid JWT for a user with role `LIBRARIAN`.
+        Accepts `isbn` and optional metadata (`title`, `author`, `category`, `totalCopies`);
+        omitted metadata may be enriched from an external ISBN lookup service.
+      operationId: createBook
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookRequest'
+      responses:
+        '201':
+          description: Book created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '400':
+          description: Invalid book payload or ISBN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — LIBRARIAN role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Book with the given ISBN already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /books/{id}:
+    get:
+      tags: [Books]
+      summary: Get details for a single book
+      operationId: getBookById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Book found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '404':
+          description: Book not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /books/{id}/copies:
+    patch:
+      tags: [Books]
+      summary: Adjust available copies count (internal/service endpoint)
+      description: >
+        Used by the Borrowing service (C3) when creating (`delta: -1`) or returning (`delta: 1`) a loan.
+      operationId: adjustBookCopies
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustCopiesRequest'
+      responses:
+        '200':
+          description: Available copies updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '400':
+          description: Invalid delta value
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Book not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Insufficient available copies or would exceed total copies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check endpoint
+      operationId: getCatalogueHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Book:
+      type: object
+      required: [id, isbn, title, author, category, totalCopies, availableCopies]
+      properties:
+        id:
+          type: string
+          example: bk_01j9xyz456
+        isbn:
+          type: string
+          example: "9780132350884"
+        title:
+          type: string
+          example: Clean Code
+        author:
+          type: string
+          example: Robert C. Martin
+        category:
+          type: string
+          example: Software Engineering
+        totalCopies:
+          type: integer
+          minimum: 0
+          example: 5
+        availableCopies:
+          type: integer
+          minimum: 0
+          example: 3
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateBookRequest:
+      type: object
+      required: [isbn]
+      properties:
+        isbn:
+          type: string
+          example: "9780132350884"
+        title:
+          type: string
+          example: Clean Code
+        author:
+          type: string
+          example: Robert C. Martin
+        category:
+          type: string
+          example: Software Engineering
+        totalCopies:
+          type: integer
+          minimum: 1
+          default: 1
+          example: 5
+
+    AdjustCopiesRequest:
+      type: object
+      required: [delta]
+      properties:
+        delta:
+          type: integer
+          enum: [-1, 1]
+          description: Use -1 to reserve/borrow a copy, 1 to return a copy.
+
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: catalogue-service
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
