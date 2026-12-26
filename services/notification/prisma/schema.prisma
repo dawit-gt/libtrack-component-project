@@ -1,0 +1,32 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["notification"]
+}
+
+enum NotificationType {
+  LOAN_CREATED
+  LOAN_RETURNED
+  LOAN_OVERDUE
+
+  @@schema("notification")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  loanId    String
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@map("notifications")
+  @@schema("notification")
+}
