@@ -1,0 +1,27 @@
+﻿==================================================
+LIBTRACK - QUICK START INSTRUCTIONS
+==================================================
+
+1. PREREQUISITE:
+   Make sure Docker Desktop is installed and running (green engine status).
+
+2. EXTRACT:
+   Extract all files from this ZIP into a normal folder on your PC.
+
+3. START THE SYSTEM:
+   Open PowerShell or VS Code Terminal inside the extracted folder and run:
+      docker compose up --build -d
+
+   (Wait 1-2 minutes the first time while Docker builds the 6 services.)
+
+4. OPEN THE APP:
+   Go to http://localhost:3000 in your browser.
+
+   Demo Accounts:
+   - Librarian: librarian@libtrack.edu / Pass123!
+   - Student 1: student1@libtrack.edu / Pass123!
+   - Student 2: student2@libtrack.edu / Pass123!
+
+5. STOP THE SYSTEM:
+   Run: docker compose down
+==================================================

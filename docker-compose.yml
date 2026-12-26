@@ -1,0 +1,137 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: libtrack-postgres
+    environment:
+      POSTGRES_USER: libtrack
+      POSTGRES_PASSWORD: libtrack_password
+      POSTGRES_DB: libtrack_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U libtrack -d libtrack_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: libtrack-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: libtrack
+      RABBITMQ_DEFAULT_PASS: libtrack_password
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  auth-service:
+    build: ./services/auth
+    container_name: libtrack-auth
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://libtrack:libtrack_password@postgres:5432/libtrack_db?schema=auth
+      JWT_SECRET: super-secret-libtrack-jwt-key-2026
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  catalogue-service:
+    build: ./services/catalogue
+    container_name: libtrack-catalogue
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://libtrack:libtrack_password@postgres:5432/libtrack_db?schema=catalogue
+      AUTH_SERVICE_URL: http://auth-service:3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+
+  borrowing-service:
+    build: ./services/borrowing
+    container_name: libtrack-borrowing
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgresql://libtrack:libtrack_password@postgres:5432/libtrack_db?schema=borrowing
+      AUTH_SERVICE_URL: http://auth-service:3001
+      CATALOGUE_SERVICE_URL: http://catalogue-service:3002
+      RABBITMQ_URL: amqp://libtrack:libtrack_password@rabbitmq:5672
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      catalogue-service:
+        condition: service_started
+
+  notification-service:
+    build: ./services/notification
+    container_name: libtrack-notification
+    ports:
+      - "3004:3004"
+    environment:
+      PORT: 3004
+      DATABASE_URL: postgresql://libtrack:libtrack_password@postgres:5432/libtrack_db?schema=notification
+      AUTH_SERVICE_URL: http://auth-service:3001
+      RABBITMQ_URL: amqp://libtrack:libtrack_password@rabbitmq:5672
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+
+  reports-service:
+    build: ./services/reports
+    container_name: libtrack-reports
+    ports:
+      - "3005:3005"
+    environment:
+      PORT: 3005
+      AUTH_SERVICE_URL: http://auth-service:3001
+      BORROWING_SERVICE_URL: http://borrowing-service:3003
+    depends_on:
+      auth-service:
+        condition: service_started
+      borrowing-service:
+        condition: service_started
+
+  web-client:
+    build: ./apps/web
+    container_name: libtrack-web
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_AUTH_URL: http://localhost:3001
+      NEXT_PUBLIC_CATALOGUE_URL: http://localhost:3002
+      NEXT_PUBLIC_BORROWING_URL: http://localhost:3003
+      NEXT_PUBLIC_NOTIFICATION_URL: http://localhost:3004
+      NEXT_PUBLIC_REPORTS_URL: http://localhost:3005
+    depends_on:
+      - auth-service
+      - catalogue-service
+      - borrowing-service
+      - notification-service
+      - reports-service
+
+volumes:
+  pgdata:
