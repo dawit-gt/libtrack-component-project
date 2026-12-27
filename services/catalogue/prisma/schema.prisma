@@ -1,0 +1,25 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["catalogue"]
+}
+
+model Book {
+  id              String   @id @default(cuid())
+  isbn            String   @unique
+  title           String
+  author          String
+  category        String
+  coverUrl        String?
+  totalCopies     Int
+  availableCopies Int
+  createdAt       DateTime @default(now())
+
+  @@map("books")
+  @@schema("catalogue")
+}
