@@ -1,0 +1,35 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["borrowing"]
+}
+
+enum LoanStatus {
+  BORROWED
+  RETURNED
+  OVERDUE
+
+  @@schema("borrowing")
+}
+
+model Loan {
+  id           String     @id @default(cuid())
+  userId       String
+  userName     String
+  userEmail    String
+  bookId       String
+  bookTitle    String
+  bookCategory String
+  borrowedAt   DateTime   @default(now())
+  dueDate      DateTime
+  returnedAt   DateTime?
+  status       LoanStatus @default(BORROWED)
+
+  @@map("loans")
+  @@schema("borrowing")
+}
